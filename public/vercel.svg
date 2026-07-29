@@ -1,1 +1,5 @@
-<svg fill="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1155 1000"><path d="m577.3 0 577.4 1000H0z" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-message-circle-lock">
+  <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+  <rect width="8" height="5" x="8" y="10" rx="1" />
+  <path d="M10 10V9a2 2 0 1 1 4 0v1" />
+</svg>

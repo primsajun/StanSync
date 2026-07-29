@@ -2,47 +2,19 @@ import React, { useState, useRef, useEffect } from "react";
 import { ArrowLeft, MoreVertical, Phone, Video, Paperclip, Mic, Send, Eye } from "lucide-react";
 import MessageBubble, { Message } from "./MessageBubble";
 import { Chat } from "./ChatList";
+import { supabase } from "@/lib/supabase";
 
 interface MessageScreenProps {
   chat: Chat;
+  myUserId: string;
   onBack: () => void;
 }
 
-export default function MessageScreen({ chat, onBack }: MessageScreenProps) {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "m1",
-      senderId: chat.id,
-      text: "Hey, are you free to talk about the project?",
-      time: "10:30 AM",
-      isOneView: false,
-    },
-    {
-      id: "m2",
-      senderId: "me",
-      text: "Yes, I just reviewed the architecture doc.",
-      time: "10:32 AM",
-      isOneView: false,
-    },
-    {
-      id: "m3",
-      senderId: chat.id,
-      text: "I am sending you the temporary access keys.",
-      time: "10:35 AM",
-      isOneView: false,
-    },
-    {
-      id: "m4",
-      senderId: chat.id,
-      text: "SECRET_KEY: xyz-987-abc",
-      time: "10:35 AM",
-      isOneView: true,
-      viewed: false,
-    },
-  ]);
+export default function MessageScreen({ chat, myUserId, onBack }: MessageScreenProps) {
+  const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState("");
   const [isOneViewMode, setIsOneViewMode] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null); 
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -52,22 +24,96 @@ export default function MessageScreen({ chat, onBack }: MessageScreenProps) {
     scrollToBottom();
   }, [messages]);
 
-  const handleSend = (e: React.FormEvent) => {
+  useEffect(() => {
+    // 1. Fetch initial messages
+    const fetchMessages = async () => {
+      const { data, error } = await supabase
+        .from('messages')
+        .select('*')
+        .or(`and(sender_id.eq.${myUserId},receiver_id.eq.${chat.id}),and(sender_id.eq.${chat.id},receiver_id.eq.${myUserId})`)
+        .order('created_at', { ascending: true });
+
+      if (data) {
+        setMessages(data.map(d => ({
+          id: d.id,
+          senderId: d.sender_id,
+          text: d.text,
+          time: d.time,
+          isOneView: d.is_one_view,
+          viewed: d.viewed
+        })));
+      }
+    };
+
+    fetchMessages();
+
+    // 2. Subscribe to realtime inserts and deletes
+    const channel = supabase.channel('schema-db-changes')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+        },
+        (payload) => {
+          const newMsg = payload.new;
+          // Filter if belongs to this chat
+          if ((newMsg.sender_id === myUserId && newMsg.receiver_id === chat.id) || 
+              (newMsg.sender_id === chat.id && newMsg.receiver_id === myUserId)) {
+            setMessages(prev => [...prev, {
+              id: newMsg.id,
+              senderId: newMsg.sender_id,
+              text: newMsg.text,
+              time: newMsg.time,
+              isOneView: newMsg.is_one_view,
+              viewed: newMsg.viewed
+            }]);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'messages',
+        },
+        (payload) => {
+          // Message was hard-deleted (likely a view-once message that was read)
+          setMessages(prev => prev.map(m => m.id === payload.old.id ? { ...m, viewed: true } : m));
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [chat.id]);
+
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim()) return;
 
-    const newMessage: Message = {
-      id: Date.now().toString(),
-      senderId: "me",
+    const newMsg = {
+      sender_id: myUserId,
+      receiver_id: chat.id,
       text: inputText,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      isOneView: isOneViewMode,
-      viewed: false,
+      is_one_view: isOneViewMode,
+      viewed: false
     };
 
-    setMessages([...messages, newMessage]);
     setInputText("");
     setIsOneViewMode(false);
+
+    // Save to Supabase (Realtime will broadcast it back to us and the receiver)
+    await supabase.from('messages').insert([newMsg]);
+  };
+
+  const handleDestroyMessage = async (messageId: string) => {
+    // Call the RPC function to securely delete the view-once message
+    await supabase.rpc('view_and_destroy_message', { message_id: messageId });
   };
 
   return (
@@ -110,7 +156,12 @@ export default function MessageScreen({ chat, onBack }: MessageScreenProps) {
           </div>
           
           {messages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} isMe={msg.senderId === "me"} />
+            <MessageBubble 
+              key={msg.id} 
+              message={msg} 
+              isMe={msg.senderId === myUserId}
+              onDestroy={handleDestroyMessage} 
+            />
           ))}
           <div ref={messagesEndRef} />
         </div>

@@ -8,14 +8,12 @@ on:
 env:
   AWS_REGION: us-east-1
   ECR_FRONTEND_REPOSITORY: chat-frontend
-  ECR_BACKEND_REPOSITORY: chat-backend
   ECS_CLUSTER: chat-cluster
   ECS_FRONTEND_SERVICE: frontend-service
-  ECS_BACKEND_SERVICE: backend-service
 
 jobs:
   build-and-push:
-    name: Build and Push Docker Images
+    name: Build and Push Docker Image
     runs-on: ubuntu-latest
 
     steps:
@@ -42,16 +40,6 @@ jobs:
           docker push $ECR_REGISTRY/$ECR_FRONTEND_REPOSITORY:$IMAGE_TAG
           echo "FRONTEND_IMAGE=$ECR_REGISTRY/$ECR_FRONTEND_REPOSITORY:$IMAGE_TAG" >> $GITHUB_ENV
 
-      - name: Build, tag, and push Backend image
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          cd backend
-          docker build -t $ECR_REGISTRY/$ECR_BACKEND_REPOSITORY:$IMAGE_TAG .
-          docker push $ECR_REGISTRY/$ECR_BACKEND_REPOSITORY:$IMAGE_TAG
-          echo "BACKEND_IMAGE=$ECR_REGISTRY/$ECR_BACKEND_REPOSITORY:$IMAGE_TAG" >> $GITHUB_ENV
-
   deploy:
     name: Deploy to Amazon ECS
     runs-on: ubuntu-latest
@@ -68,7 +56,3 @@ jobs:
       - name: Force new deployment for Frontend Service
         run: |
           aws ecs update-service --cluster ${{ env.ECS_CLUSTER }} --service ${{ env.ECS_FRONTEND_SERVICE }} --force-new-deployment
-
-      - name: Force new deployment for Backend Service
-        run: |
-          aws ecs update-service --cluster ${{ env.ECS_CLUSTER }} --service ${{ env.ECS_BACKEND_SERVICE }} --force-new-deployment

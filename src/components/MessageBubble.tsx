@@ -13,9 +13,10 @@ export interface Message {
 interface MessageBubbleProps {
   message: Message;
   isMe: boolean;
+  onDestroy?: (id: string) => void;
 }
 
-export default function MessageBubble({ message, isMe }: MessageBubbleProps) {
+export default function MessageBubble({ message, isMe, onDestroy }: MessageBubbleProps) {
   const [viewState, setViewState] = useState<"locked" | "viewing" | "destroyed">(
     message.isOneView ? (message.viewed ? "destroyed" : "locked") : "viewing"
   );
@@ -49,10 +50,13 @@ export default function MessageBubble({ message, isMe }: MessageBubbleProps) {
         timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
       } else {
         setViewState("destroyed");
+        if (onDestroy && !isMe) {
+          onDestroy(message.id);
+        }
       }
     }
     return () => clearTimeout(timer);
-  }, [viewState, countdown, message.isOneView]);
+  }, [viewState, countdown, message.isOneView, isMe, message.id, onDestroy]);
 
   if (viewState === "destroyed") {
     return (
